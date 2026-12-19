@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-flight-game-20261219-1200/ChelLenk/skyfall-courier/rank.svg)](https://make.fun/bounty/best-flight-game-20261219-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
 [![reward](https://make.fun/badge/best-flight-game-20261219-1200/ChelLenk/skyfall-courier/reward.svg)](https://make.fun/bounty/best-flight-game-20261219-1200?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261219-1200)
 
-**Skyfall Courier** — fly the Kestrel K-9 over one hand-built vale (river,
+**Skyfall Courier** — fly the Kestrel K-9 courier plane over one hand-built vale (river,
 canyon, lake, town, rim mountains and runway 36) on three sorties with
 different goals, light and weather: **Ring Runner** at dawn threads 8 courier
 rings over the vale; **Canyon Mail** at dusk drops through 6 low gates under
