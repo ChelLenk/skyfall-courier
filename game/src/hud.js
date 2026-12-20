@@ -1,9 +1,11 @@
 // hud.js — instruments and screens: compass tape, speed and altitude tapes,
-// artificial horizon, throttle/fuel/hull bars, mission panel, minimap with the
-// course and runway, target arrow, warnings, title, debrief and crash screens.
+// artificial horizon, throttle/fuel/hull/engine-temp bars with G and trim,
+// mission panel with combo and medal chase, minimap with the course and
+// runway, target arrow, warnings, tutorial hints, help overlay, title with
+// five sortie cards and campaign medals, debrief with score breakdown.
 // Big tabular numerals, readable at thumbnail size — the judge reads these.
 
-import { HELP, MISSIONS } from './config.js';
+import { HELP, MISSIONS, DIFFICULTY, MEDAL_NAMES, MEDAL_COLORS, medalFor } from './config.js';
 import { clamp, wrapDeg, angleDiff } from './rng.js';
 import { RUNWAY } from './world.js';
 
@@ -42,6 +44,9 @@ export function drawHud(ctx, W, H, state) {
   if (f.fuel <= 0) warns.push(['TANK DRY — GLIDE TO THE RUNWAY', '#ffb703']);
   else if (f.fuel < 18) warns.push(['LOW FUEL', '#ffb703']);
   if (f.hull < 35) warns.push(['HULL CRITICAL', '#ff4757']);
+  if (f.overspeed) warns.push(['OVERSPEED — THROTTLE BACK', '#ff8c42']);
+  if ((f.temp || 0) > 112) warns.push(['ENGINE HOT — EASE THE BOOST', '#ff8c42']);
+  if ((f.gForce || 1) > 3.2) warns.push([`${f.gForce.toFixed(1)} G — GREYING OUT`, '#ffd166']);
   warns.forEach(([s, c], i) => {
     const blink = Math.sin(state.time * 7) > -0.35;
     if (blink) {
@@ -51,10 +56,34 @@ export function drawHud(ctx, W, H, state) {
   });
   if (message && messageT > 0) {
     const my = state.cockpit ? H * 0.315 : H * 0.868;
-    panel(ctx, W / 2 - 270, my, 540, 44, 12);
-    text(ctx, message, W / 2, my + 23, 21, '#ffffff', 'center', 850);
+    panel(ctx, W / 2 - 290, my, 580, 44, 12);
+    text(ctx, message, W / 2, my + 23, message.length > 44 ? 18 : 21, '#ffffff', 'center', 850);
+  }
+  // Thermal lift readout + first-flight tutorial hint.
+  if ((f.thermal || 0) > 3 && !f.onGround) {
+    panel(ctx, W / 2 - 150, H * 0.745, 300, 36, 10);
+    text(ctx, `THERMAL +${Math.round(f.thermal * 60)} ft/min`, W / 2, H * 0.745 + 19, 18, '#ffe9b8', 'center', 900);
+  }
+  if (state.tutorial) {
+    panel(ctx, W / 2 - 330, H - 52, 660, 38, 11);
+    text(ctx, state.tutorial, W / 2, H - 32, 18, '#cfeaff', 'center', 800);
   }
   void gates; void nextGate; void score;
+}
+
+export function drawHelp(ctx, W, H) {
+  ctx.fillStyle = 'rgba(5,13,24,0.72)'; ctx.fillRect(0, 0, W, H);
+  const w = Math.min(920, W * 0.9), h = 430, x = W / 2 - w / 2, y = H / 2 - h / 2;
+  panel(ctx, x, y, w, h, 20);
+  text(ctx, 'KESTREL K-9 — PILOT NOTES', W / 2, y + 46, 34, '#ffffff', 'center', 950);
+  text(ctx, 'Dead-centre gates build a combo · low and fast earns style · medals at bronze / silver / gold', W / 2, y + 84, 17, '#cfeaff', 'center', 700);
+  HELP.forEach(([k, v], i) => {
+    const col = i % 3, row = Math.floor(i / 3);
+    const hx = x + 44 + col * (w - 88) / 3, hy = y + 132 + row * 40;
+    text(ctx, k, hx, hy, 18, '#ffd166', 'left', 900);
+    text(ctx, v, hx + 96, hy, 16, '#eaf6ff', 'left', 650);
+  });
+  text(ctx, 'H close · P pause · Esc title', W / 2, y + h - 36, 19, '#ffffff', 'center', 850);
 }
 
 function drawCompass(ctx, W, f, mission) {
@@ -132,41 +161,53 @@ function bar(ctx, x, y, w, label, frac, color, value) {
 }
 
 function drawBars(ctx, W, H, f, mission) {
-  const w = 252, x = W - w - 96, y = H - 154;
-  panel(ctx, x - 16, y - 14, w + 86, 142, 14);
+  const w = 252, x = W - w - 96, y = H - 196;
+  panel(ctx, x - 16, y - 14, w + 86, 184, 14);
   bar(ctx, x, y, w, 'THR', f.throttle, mission.accent, `${Math.round(f.throttle * 100)}%`);
-  bar(ctx, x, y + 32, w, 'FUEL', f.fuel / 100, f.fuel < 18 ? '#ff4757' : '#4ade80', `${Math.round(f.fuel)}%`);
-  bar(ctx, x, y + 64, w, 'HULL', f.hull / 100, f.hull < 35 ? '#ff4757' : '#7ee0ff', `${Math.round(f.hull)}%`);
+  bar(ctx, x, y + 30, w, 'FUEL', f.fuel / 100, f.fuel < 18 ? '#ff4757' : '#4ade80', `${Math.round(f.fuel)}%`);
+  bar(ctx, x, y + 60, w, 'HULL', f.hull / 100, f.hull < 35 ? '#ff4757' : '#7ee0ff', `${Math.round(f.hull)}%`);
+  bar(ctx, x, y + 90, w, 'TEMP', clamp(((f.temp || 42) - 30) / 100, 0, 1),
+    (f.temp || 0) > 112 ? '#ff4757' : (f.temp || 0) > 96 ? '#ff8c42' : '#ffd166', `${Math.round(f.temp || 42)}°`);
   const flags = [
     ['GEAR', f.gear], ['FLAP', f.flaps], ['BOOST', f.boost], ['BRAKE', f.brake],
   ];
   flags.forEach(([s, on], i) => {
     const fx = x + i * 72;
-    ctx.fillStyle = on ? '#ffd166' : 'rgba(255,255,255,0.13)';
-    ctx.beginPath(); ctx.roundRect(fx, y + 92 - 14, 64, 0, 5); ctx.fill();
-    text(ctx, s, fx + 4, y + 104, 13, on ? '#ffd166' : 'rgba(210,235,255,0.55)', 'left', 900);
+    text(ctx, s, fx + 4, y + 130, 13, on ? '#ffd166' : 'rgba(210,235,255,0.55)', 'left', 900);
   });
+  text(ctx, `${(f.gForce || 1).toFixed(1)} G`, x + 4, y + 154, 15, (f.gForce || 1) > 3.2 ? '#ff8c42' : '#cfeaff', 'left', 900);
+  text(ctx, `TRIM ${f.trim > 0.04 ? '+' : ''}${Math.round((f.trim || 0) * 10)}`, x + 92, y + 154, 15, '#cfeaff', 'left', 850);
+  text(ctx, `AGL ${Math.max(0, Math.round(f.agl ?? 0))} ft`, x + 196, y + 154, 15, '#cfeaff', 'left', 850);
 }
 
 function drawMissionPanel(ctx, state) {
   const { mission, gates, nextGate, score, flight: f } = state;
   const done = gates.filter(g => g.done).length;
-  panel(ctx, 22, 18, 330, 118, 14);
+  panel(ctx, 22, 18, 352, 118, 14);
   text(ctx, `${mission.name.toUpperCase()} · ${mission.time}`, 40, 42, 21, '#ffffff', 'left', 950);
   text(ctx, mission.goal, 40, 70, 16, '#bfe3ff', 'left', 700);
   // Gate pips.
+  const pipGap = Math.min(34, 250 / Math.max(1, gates.length));
   gates.forEach((g, i) => {
-    const px = 52 + i * 34, py = 102;
+    const px = 52 + i * pipGap, py = 102;
     ctx.beginPath(); ctx.arc(px, py, 12, 0, 7);
     ctx.fillStyle = g.done ? '#4ade80' : i === nextGate ? mission.accent : 'rgba(255,255,255,0.16)';
     ctx.fill();
     text(ctx, g.done ? '✓' : String(g.n), px, py + 1, 14, g.done || i === nextGate ? '#0a1622' : '#d9f2ff', 'center', 950);
   });
   const mm = String(Math.floor(f.time / 60)), ss = String(Math.floor(f.time % 60)).padStart(2, '0');
-  text(ctx, `${done}/${gates.length} gates`, 40 + gates.length * 34 + 14, 102, 16, '#ffffff', 'left', 800);
-  panel(ctx, 22, 146, 330, 44, 12);
-  text(ctx, `SCORE ${score}`, 40, 169, 21, '#ffd166', 'left', 950);
-  text(ctx, `${mm}:${ss}  ·  WIND ${mission.wind}kt`, 334, 169, 16, '#cfeaff', 'right', 800);
+  text(ctx, `${done}/${gates.length}`, 52 + gates.length * pipGap + 8, 102, 16, '#ffffff', 'left', 800);
+  panel(ctx, 22, 146, 352, 76, 12);
+  text(ctx, `SCORE ${score}`, 40, 169, 22, '#ffd166', 'left', 950);
+  text(ctx, `${mm}:${ss}  ·  WIND ${Math.round(mission.wind)}kt`, 356, 169, 16, '#cfeaff', 'right', 800);
+  // Combo + medal chase line.
+  const combo = state.combo || 0;
+  if (combo >= 2) text(ctx, `COMBO ×${(1 + (combo - 1) * 0.25).toFixed(2)}`, 40, 201, 18, '#ff9f43', 'left', 950);
+  const base = MISSIONS.find(m => m.id === mission.id) || mission;
+  const medal = medalFor(base, score);
+  const next = medal < 2 ? `${MEDAL_NAMES[medal + 1]} ${base.medals[medal + 1]}` : 'GOLD ✓';
+  text(ctx, medal >= 0 ? `● ${MEDAL_NAMES[medal]} → ${next}` : `○ ${next}`, 356, 201, 15,
+    medal >= 0 ? MEDAL_COLORS[medal] : '#bfe3ff', 'right', 900);
 }
 
 function drawMinimap(ctx, W, state) {
@@ -184,6 +225,8 @@ function drawMinimap(ctx, W, state) {
     if (z === -5600) ctx.moveTo(px, py); else ctx.lineTo(px, py);
   }
   ctx.stroke();
+  ctx.fillStyle = 'rgba(80,170,230,0.5)';
+  ctx.beginPath(); ctx.ellipse(mx(3300), mz(-3300), 1050 * scale, 1050 * scale, 0, 0, 7); ctx.fill();
   ctx.strokeStyle = 'rgba(255,150,90,0.65)'; ctx.lineWidth = 7; ctx.beginPath();
   for (let z = -5600; z <= 5600; z += 500) {
     const px = mx(-2900 + Math.sin(z / 1100 + 1.2) * 420), py = mz(z);
@@ -231,39 +274,52 @@ function drawTargetArrow(ctx, W, H, state) {
     W / 2, ly + 21, 18, '#ffffff', 'center', 900);
 }
 
+export function titleLayout(W, H) {
+  const cardW = Math.min(242, W * 0.184), cardH = 238, gap = 14;
+  return { cardW, cardH, gap, x0: W / 2 - (cardW * 5 + gap * 4) / 2, y: H * 0.285 };
+}
+
 export function drawTitle(ctx, W, H, state) {
   ctx.fillStyle = 'rgba(5,13,24,0.42)'; ctx.fillRect(0, 0, W, H);
-  text(ctx, 'SKYFALL COURIER', W / 2, H * 0.13, Math.min(84, W * 0.062), '#ffffff', 'center', 950);
-  text(ctx, 'Ring runs · canyon mail · one storm landing — in the Kestrel K-9', W / 2, H * 0.13 + 58, 24, '#cfeaff', 'center', 700);
-  const cardW = Math.min(360, W * 0.29), cardH = 218, gap = 22;
-  const x0 = W / 2 - (cardW * 3 + gap * 2) / 2, y = H * 0.30;
+  text(ctx, 'SKYFALL COURIER', W / 2, H * 0.105, Math.min(80, W * 0.06), '#ffffff', 'center', 950);
+  text(ctx, 'Five sorties over one vale — rings, canyon mail, storm, lake skim, alpine post — in the Kestrel K-9', W / 2, H * 0.105 + 54, 22, '#cfeaff', 'center', 700);
+  const { cardW, cardH, gap, x0, y } = titleLayout(W, H);
   MISSIONS.forEach((m, i) => {
     const x = x0 + i * (cardW + gap);
     const sel = state.missionIndex === i;
-    ctx.fillStyle = sel ? 'rgba(13,34,54,0.94)' : 'rgba(7,17,29,0.82)';
-    ctx.beginPath(); ctx.roundRect(x, y, cardW, cardH, 18); ctx.fill();
+    ctx.fillStyle = sel ? 'rgba(13,34,54,0.95)' : 'rgba(7,17,29,0.84)';
+    ctx.beginPath(); ctx.roundRect(x, y, cardW, cardH, 16); ctx.fill();
     ctx.strokeStyle = sel ? m.accent : 'rgba(160,215,255,0.35)';
     ctx.lineWidth = sel ? 4 : 1.6; ctx.stroke();
-    text(ctx, m.time, x + 24, y + 34, 16, m.accent, 'left', 950);
-    text(ctx, m.name, x + 24, y + 70, 33, '#ffffff', 'left', 950);
-    wrapText(ctx, m.brief, x + 24, y + 108, cardW - 48, 19, 25, '#cfeaff');
-    text(ctx, m.goal, x + 24, y + cardH - 30, 17, '#ffd166', 'left', 900);
+    text(ctx, m.time, x + 18, y + 30, 15, m.accent, 'left', 950);
+    wrapText(ctx, m.name, x + 18, y + 62, cardW - 52, 22, 26, '#ffffff', 950);
+    wrapText(ctx, m.brief, x + 18, y + 102, cardW - 36, 15, 19, '#cfeaff');
+    text(ctx, m.goal, x + 18, y + cardH - 52, 16, '#ffd166', 'left', 900);
+    const best = state.campaign?.[m.id];
+    if (best?.score) {
+      const medal = medalFor(m, best.score);
+      text(ctx, medal >= 0 ? `● ${MEDAL_NAMES[medal]} · best ${best.score}` : `best ${best.score}`,
+        x + 18, y + cardH - 24, 15, medal >= 0 ? MEDAL_COLORS[medal] : '#bfe3ff', 'left', 900);
+    } else {
+      text(ctx, `gold ${m.medals[2]}`, x + 18, y + cardH - 24, 15, 'rgba(191,227,255,0.75)', 'left', 800);
+    }
     ctx.fillStyle = m.accent;
-    ctx.beginPath(); ctx.arc(x + cardW - 40, y + 40, 21, 0, 7); ctx.fill();
-    text(ctx, m.key, x + cardW - 40, y + 41, 22, '#0a1622', 'center', 950);
+    ctx.beginPath(); ctx.arc(x + cardW - 32, y + 34, 19, 0, 7); ctx.fill();
+    text(ctx, m.key, x + cardW - 32, y + 35, 20, '#0a1622', 'center', 950);
   });
-  panel(ctx, W / 2 - 430, y + cardH + 24, 860, 152, 16);
-  HELP.forEach(([k, v], i) => {
-    const col = i % 3, row = Math.floor(i / 3);
-    const hx = W / 2 - 400 + col * 282, hy = y + cardH + 52 + row * 33;
-    text(ctx, k, hx, hy, 17, '#ffd166', 'left', 900);
-    text(ctx, v, hx + 92, hy, 16, '#eaf6ff', 'left', 650);
-  });
-  text(ctx, 'Press 1 · 2 · 3 or click a sortie — Enter flies the highlighted one', W / 2, H * 0.925, 23, '#ffffff', 'center', 900);
+  const diff = DIFFICULTY[state.difficulty ?? 1];
+  panel(ctx, W / 2 - 470, y + cardH + 20, 940, 128, 16);
+  text(ctx, `DIFFICULTY  ${diff.name}`, W / 2 - 440, y + cardH + 48, 20, '#ffd166', 'left', 950);
+  text(ctx, `${diff.blurb} · score ×${diff.score} · press V to change`, W / 2 - 440, y + cardH + 78, 17, '#cfeaff', 'left', 750);
+  text(ctx, 'W/S throttle · arrows/mouse steer · Q/E rudder · Shift boost · F flaps · G gear · C camera · H help', W / 2 - 440, y + cardH + 110, 17, '#eaf6ff', 'left', 700);
+  const medals = MISSIONS.filter(m => medalFor(m, state.campaign?.[m.id]?.score || 0) >= 0).length;
+  text(ctx, `CAMPAIGN ${medals}/5 medals`, W / 2 + 440, y + cardH + 48, 20, '#ffffff', 'right', 950);
+  text(ctx, 'combo + style + graded landing', W / 2 + 440, y + cardH + 78, 16, '#cfeaff', 'right', 750);
+  text(ctx, 'Press 1–5 or click a sortie — Enter flies the highlighted one', W / 2, H * 0.95, 22, '#ffffff', 'center', 900);
 }
 
-function wrapText(ctx, s, x, y, maxW, size, lineH, color) {
-  ctx.font = `650 ${size}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+function wrapText(ctx, s, x, y, maxW, size, lineH, color, weight = 650) {
+  ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillStyle = color;
   let line = '', yy = y;
   for (const word of s.split(' ')) {
@@ -278,24 +334,38 @@ export function drawDebrief(ctx, W, H, state) {
   const won = !f.crashed;
   ctx.fillStyle = won ? 'rgba(6,26,18,0.55)' : 'rgba(30,8,10,0.58)';
   ctx.fillRect(0, 0, W, H);
-  const w = Math.min(680, W * 0.72), h = 470, x = W / 2 - w / 2, y = H / 2 - h / 2;
+  const w = Math.min(720, W * 0.76), h = 540, x = W / 2 - w / 2, y = H / 2 - h / 2;
   panel(ctx, x, y, w, h, 22);
-  text(ctx, won ? '✈  SORTIE COMPLETE' : '✕  AIRCRAFT DOWN', W / 2, y + 58, 44, won ? '#4ade80' : '#ff6b7a', 'center', 950);
-  text(ctx, `${mission.name} · ${mission.time}`, W / 2, y + 104, 22, '#cfeaff', 'center', 800);
+  text(ctx, won ? '✈  SORTIE COMPLETE' : '✕  AIRCRAFT DOWN', W / 2, y + 54, 44, won ? '#4ade80' : '#ff6b7a', 'center', 950);
+  const base = MISSIONS.find(m => m.id === mission.id) || mission;
+  const medal = won ? medalFor(base, score) : -1;
+  text(ctx, `${mission.name} · ${mission.time} · ${DIFFICULTY[state.difficulty ?? 1].name}`, W / 2, y + 98, 22, '#cfeaff', 'center', 800);
+  if (medal >= 0) {
+    ctx.fillStyle = MEDAL_COLORS[medal];
+    ctx.beginPath(); ctx.arc(W / 2 - 118, y + 138, 17, 0, 7); ctx.fill();
+    text(ctx, '★', W / 2 - 118, y + 139, 19, '#0a1622', 'center', 950);
+    text(ctx, `${MEDAL_NAMES[medal]} MEDAL`, W / 2 - 88, y + 139, 26, MEDAL_COLORS[medal], 'left', 950);
+  } else if (won) {
+    text(ctx, `BRONZE AT ${base.medals[0]} — ${Math.max(0, base.medals[0] - score)} SHORT`, W / 2, y + 139, 21, '#bfe3ff', 'center', 900);
+  }
   const done = gates.filter(g => g.done).length;
+  const b = state.breakdown || {};
   const rows = [
-    ['Gates flown', `${done} / ${gates.length}`],
-    ['Landing', won ? (state.landedRunway ? `Runway 36 — ${grade?.label ?? ''}` : 'Off-field, walked away') : '—'],
+    ['Gates flown', `${done} / ${gates.length}   +${b.gates || 0}`],
+    ['Style (low, knife-edge, rolls)', `+${b.style || 0}`],
+    ['Landing', won ? (state.landedRunway ? `Runway 36 — ${grade?.label ?? ''}   +${b.landing || 0}` : f.ditched ? 'Ditched in the lake' : 'Off-field, walked away') : '—'],
+    ['Fuel + hull brought home', won ? `+${b.reserves || 0}` : '—'],
+    ['Par bonus', b.par ? `+${b.par}` : '—'],
     ['Time', `${Math.floor(f.time / 60)}:${String(Math.floor(f.time % 60)).padStart(2, '0')}  (par ${Math.floor(mission.par / 60)}:${String(mission.par % 60).padStart(2, '0')})`],
-    ['Fuel left', `${Math.round(f.fuel)}%`],
-    ['Hull', `${Math.round(f.hull)}%`],
+    ['Fuel / hull left', `${Math.round(f.fuel)}% / ${Math.round(f.hull)}%`],
   ];
   rows.forEach(([k, v], i) => {
-    text(ctx, k, x + 56, y + 158 + i * 42, 21, '#bfe3ff', 'left', 750);
-    text(ctx, v, x + w - 56, y + 158 + i * 42, 21, '#ffffff', 'right', 900);
+    text(ctx, k, x + 56, y + 188 + i * 38, 20, '#bfe3ff', 'left', 750);
+    text(ctx, v, x + w - 56, y + 188 + i * 38, 20, '#ffffff', 'right', 900);
   });
-  text(ctx, `SCORE  ${score}`, W / 2, y + h - 92, 38, '#ffd166', 'center', 950);
-  text(ctx, 'R fly it again · Enter next sortie · Esc title', W / 2, y + h - 42, 19, '#eaf6ff', 'center', 800);
+  const best = state.campaign?.[mission.id]?.score || 0;
+  text(ctx, `SCORE  ${score}${best && score >= best ? '  ·  NEW BEST' : best ? `  ·  best ${best}` : ''}`, W / 2, y + h - 86, 36, '#ffd166', 'center', 950);
+  text(ctx, 'R fly it again · Enter next sortie · Esc title', W / 2, y + h - 40, 19, '#eaf6ff', 'center', 800);
 }
 
 export function drawPause(ctx, W, H) {

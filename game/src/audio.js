@@ -1,5 +1,7 @@
 // audio.js — synthesised sound only: engine hum tied to throttle and speed,
-// wind rush, gate chime, touchdown thump, stall warble and crash. No assets.
+// wind rush, rain hiss, gate chime that climbs with the combo, radio squelch,
+// thunder, gear clunk, touchdown thump, stall warble, medal fanfare and
+// crash. No assets, everything oscillators and filtered noise.
 
 export class Sound {
   constructor() { this.ctx = null; this.muted = false; }
@@ -46,10 +48,20 @@ export class Sound {
     osc.connect(g); g.connect(this.master);
     osc.start(t); osc.stop(t + dur + 0.02);
   }
-  gate(clean) { this.blip(clean ? 1180 : 880, 0.22, 'sine', 0.18); setTimeout(() => this.blip(clean ? 1560 : 1170, 0.26, 'sine', 0.15), 90); }
+  gate(clean, combo = 1) {
+    const lift = Math.min(combo - 1, 6) * 70; // combo climbs the chime
+    this.blip((clean ? 1180 : 880) + lift, 0.22, 'sine', 0.18);
+    setTimeout(() => this.blip((clean ? 1560 : 1170) + lift, 0.26, 'sine', 0.15), 90);
+  }
   thump() { this.blip(74, 0.3, 'sine', 0.3, -34); }
+  splash() { this.blip(320, 0.5, 'sine', 0.22, -240); this.blip(140, 0.7, 'triangle', 0.2, -80); }
   scrape() { this.blip(210, 0.18, 'sawtooth', 0.07, -90); }
   stall() { this.blip(620, 0.13, 'square', 0.045); }
+  gear(down) { this.blip(down ? 300 : 240, 0.12, 'square', 0.08, down ? -120 : 90); setTimeout(() => this.blip(90, 0.16, 'sine', 0.2, -30), 180); }
+  radio() { this.blip(1450, 0.05, 'square', 0.05); setTimeout(() => this.blip(1250, 0.05, 'square', 0.04), 70); }
+  thunder() { this.blip(52, 1.6, 'sawtooth', 0.24, -22); this.blip(84, 1.1, 'triangle', 0.18, -40); }
+  style() { this.blip(990, 0.14, 'triangle', 0.12); setTimeout(() => this.blip(1320, 0.18, 'triangle', 0.12), 80); }
   crash() { this.blip(120, 0.8, 'sawtooth', 0.26, -92); this.blip(58, 1, 'sine', 0.3, -26); }
   win() { [660, 880, 1100, 1320].forEach((n, i) => setTimeout(() => this.blip(n, 0.34, 'triangle', 0.16), i * 130)); }
+  medal(gold) { [523, 659, 784, 1046, gold ? 1318 : 1046].forEach((n, i) => setTimeout(() => this.blip(n, 0.4, 'triangle', 0.17), i * 150)); }
 }

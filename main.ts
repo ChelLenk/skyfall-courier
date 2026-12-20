@@ -1,10 +1,13 @@
 // Skyfall Courier entry program (Node 22, standard library only): hands in
-// the flight game in game/ — ring runs at dawn, canyon mail at dusk and a
-// storm landing at night in the Kestrel K-9, plain static files a desktop
-// browser loads offline (game/index.html and its ES modules, no library and
-// no network request). It copies game/ and screenshots/ from beside this
-// file to /output and writes /output/dossier.json, the summary the judge
-// reads, with the vendored make.fun library. The four screenshots are real
+// the flight game in game/ — five sorties in the Kestrel K-9 over one vale:
+// a dawn ring run, dusk canyon mail, a night storm landing by PAPI lights, a
+// golden-hour lake skim over buoys and a midday alpine climb on thermals,
+// with combo/style scoring, medals, three difficulties, rudder, trim, G and
+// engine-temperature modelling. Plain static files a desktop browser loads
+// offline (game/index.html and its ES modules, no library and no network
+// request). It copies game/ and screenshots/ from beside this file to
+// /output and writes /output/dossier.json, the summary the judge reads, with
+// the vendored make.fun library. The four screenshots are real
 // headless-Chromium renders of the game's own ?shot= scenes: the dawn ring
 // run (cover), the canyon gates, the night cockpit landing and the title.
 //

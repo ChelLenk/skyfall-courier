@@ -1,6 +1,7 @@
 // aircraft.js — the Kestrel K-9 drawn in code: chase view with banked wings,
-// tail feathers, canopy glass, spinning prop blur, nav lights, gear and flaps;
-// plus a cockpit view with a lit instrument panel and yoke for storm flying.
+// tail feathers, canopy glass, spinning prop blur, nav lights, gear and flaps,
+// a landing-light beam at night and damage smoke when the hull is hurt; plus a
+// cockpit view with a lit instrument panel and yoke for storm flying.
 
 import { clamp } from './rng.js';
 import { terrainFt } from './world.js';
@@ -160,6 +161,28 @@ export function drawAircraft(ctx, W, H, f, time, mission) {
     ctx.beginPath(); ctx.moveTo(0, -70); ctx.lineTo(0, -34); ctx.stroke();
     ctx.fillStyle = '#141c24';
     ctx.beginPath(); ctx.ellipse(0, -26, 9, 14, 0, 0, 7); ctx.fill();
+  }
+  // Landing-light beam at night (gear down), pooling ahead of the cowling.
+  if (night && f.gear) {
+    const beam = ctx.createRadialGradient(0, -96, 4, 0, -330, 260);
+    beam.addColorStop(0, 'rgba(255,240,190,0.5)');
+    beam.addColorStop(1, 'rgba(255,240,190,0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(-12, -96); ctx.lineTo(12, -96); ctx.lineTo(150, -380); ctx.lineTo(-150, -380);
+    ctx.closePath(); ctx.fill();
+  }
+  // Damage smoke: a hurt or overheating engine trails grey, then black.
+  const smoke = f.hull < 55 || (f.temp || 0) > 112;
+  if (smoke && !f.onGround) {
+    for (let i = 0; i < 7; i++) {
+      const t = ((time * 1.7 + i / 7) % 1);
+      const sx = Math.sin(time * 3 + i * 2.1) * 14 * t, sy = 40 + t * 230;
+      ctx.globalAlpha = (1 - t) * (f.hull < 30 ? 0.5 : 0.32);
+      ctx.fillStyle = f.hull < 30 ? '#22262c' : '#5a646e';
+      ctx.beginPath(); ctx.arc(sx, sy, 12 + t * 42, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
   // Exhaust shimmer + boost flame.
   if (f.boost) {
